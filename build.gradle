@@ -1,0 +1,29 @@
+plugins {
+    id 'java'
+}
+
+group = 'io.github.ran.hyoffline'
+version = '1.0-SNAPSHOT'
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'org.ow2.asm:asm:9.8'
+    implementation 'org.ow2.asm:asm-tree:9.8'
+}
+
+jar {
+    archiveFileName = 'HyOffline.jar'
+    manifest {
+        attributes(
+            'Premain-Class': 'io.github.ran.hyoffline.HyOfflineAgent',
+            'Agent-Class': 'io.github.ran.hyoffline.HyOfflineAgent',
+            'Can-Redefine-Classes': 'true',
+            'Can-Retransform-Classes': 'true'
+        )
+    }
+    from { configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) } }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}

@@ -1,0 +1,90 @@
+package io.github.ran.hyoffline;
+
+import java.lang.instrument.ClassFileTransformer;
+import java.lang.instrument.Instrumentation;
+import java.lang.instrument.UnmodifiableClassException;
+import java.security.ProtectionDomain;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.JumpInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.VarInsnNode;
+
+public final class HyOfflineAgent {
+    public static void premain(String args, Instrumentation inst) { install(inst); }
+    public static void agentmain(String args, Instrumentation inst) { install(inst); }
+
+    private static void install(Instrumentation inst) {
+        var retransform = inst.isRetransformClassesSupported();
+        inst.addTransformer(new OfflineBypassTransformer(), retransform);
+        if (!retransform) return;
+        for (var loadedClass : inst.getAllLoadedClasses()) {
+            if (!"com.hypixel.hytale.server.core.io.handlers.InitialPacketHandler".equals(loadedClass.getName()) || !inst.isModifiableClass(loadedClass)) continue;
+            try {
+                inst.retransformClasses(loadedClass);
+            } catch (UnmodifiableClassException _) { }
+        }
+    }
+
+    private static final class OfflineBypassTransformer implements ClassFileTransformer {
+        @Override
+        public byte[] transform(ClassLoader loader, String className, Class<?> classBeingRedefined, ProtectionDomain domain, byte[] classfileBuffer) {
+            if (!"com/hypixel/hytale/server/core/io/handlers/InitialPacketHandler".equals(className)) return null;
+            try {
+                var patch = patch(classfileBuffer);
+                if (patch != null) System.err.println("[HyOffline] Offline auth check removed.");
+                return patch;
+            } catch (Throwable t) {
+                System.err.println("[HyOffline] Patch failed: " + t);
+                return null;
+            }
+        }
+    }
+
+    private static byte[] patch(byte[] bytes) {
+        var classNode = new ClassNode();
+        new ClassReader(bytes).accept(classNode, 0);
+        for (var method : classNode.methods) {
+            if (!"handle".equals(method.name) || !"(Lcom/hypixel/hytale/protocol/packets/connection/Connect;)V".equals(method.desc)) continue;
+            if (!stripOfflineBlock(method)) return null;
+            var classWriter = new ClassWriter(0);
+            classNode.accept(classWriter);
+            return classWriter.toByteArray();
+        }
+        return null;
+    }
+
+    private static boolean stripOfflineBlock(MethodNode method) {
+        var instructions = method.instructions;
+        for (var instruction = instructions.getFirst(); instruction != null; instruction = instruction.getNext()) {
+            if (!(instruction instanceof FieldInsnNode fieldInsn) || fieldInsn.getOpcode() != Opcodes.GETSTATIC
+                    || !"com/hypixel/hytale/server/core/Options$AuthMode".equals(fieldInsn.owner)
+                    || !"OFFLINE".equals(fieldInsn.name) || !"Lcom/hypixel/hytale/server/core/Options$AuthMode;".equals(fieldInsn.desc)) continue;
+
+            var previousInsn = instruction.getPrevious();
+            while (previousInsn != null && isMeta(previousInsn)) previousInsn = previousInsn.getPrevious();
+            if (!(previousInsn instanceof VarInsnNode loadInsn) || loadInsn.getOpcode() != Opcodes.ALOAD) continue;
+
+            var nextInsn = instruction.getNext();
+            while (nextInsn != null && isMeta(nextInsn)) nextInsn = nextInsn.getNext();
+            if (!(nextInsn instanceof JumpInsnNode jumpInsn) || jumpInsn.getOpcode() != Opcodes.IF_ACMPNE) continue;
+
+            for (var cursor = previousInsn; cursor != jumpInsn.label;) {
+                var nextCursor = cursor.getNext();
+                instructions.remove(cursor);
+                cursor = nextCursor;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean isMeta(AbstractInsnNode n) {
+        var t = n.getType();
+        return t == AbstractInsnNode.FRAME || t == AbstractInsnNode.LINE || t == AbstractInsnNode.LABEL;
+    }
+}
