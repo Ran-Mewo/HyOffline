@@ -8,4 +8,5 @@ Patches the Hytale server to allow for offline players (inspired by online-fix.m
 ```
 java -javaagent:HyOffline.jar -jar HytaleServer.jar --assets PathToAssets.zip --auth-mode offline
 ```
-> *Remember to replace `PathToAssets.zip` with the actual path to your Hytale's asset archive!*
+> *Remember to replace `PathToAssets.zip` with the actual path to your Hytale's asset archive!*\
+> **Note**: It'll still say to do `/auth`, I'm just too lazy to remove it so feel free to ignore the message.
